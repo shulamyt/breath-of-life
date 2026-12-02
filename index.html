@@ -1,0 +1,1676 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>מודל נפחי מ-AutoCAD</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{margin:0;height:100%;font-family:system-ui,"Segoe UI",Arial,sans-serif;background:#f4f5f7;color:#1d2330}
+  body{display:flex;flex-direction:column}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;background:#fff;border-bottom:1px solid #e5e7eb;flex:none}
+  header h1{font-size:17px;margin:0 6px 0 0;white-space:nowrap}
+  .btn{display:inline-block;border:1px solid #cbd5e1;background:#fff;color:#1d2330;border-radius:8px;padding:6px 12px;font-size:14px;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:#f1f5f9}
+  .btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+  .btn.primary:hover{background:#1d4ed8}
+  .btn.danger{color:#b91c1c;border-color:#fecaca}
+  .btn:disabled{opacity:.5;cursor:default}
+  input[type=file]{display:none}
+  input[type=number]{width:90px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px}
+  .muted{color:#6b7280;font-size:13px}
+  #status{font-size:13px;color:#475569}
+
+  main{display:grid;grid-template-columns:300px 1fr 1fr;flex:1;min-height:0}
+  aside{background:#fff;border-left:1px solid #e5e7eb;overflow:auto;padding:14px}
+  aside h2{font-size:15px;margin:14px 0 8px}
+  aside h2:first-child{margin-top:0}
+  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:14px}
+  .field input{width:100%}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .box{border:1px solid #e5e7eb;border-radius:10px;padding:12px;background:#f8fafc}
+  #list{list-style:none;padding:0;margin:0}
+  #list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:6px;font-size:13px;cursor:pointer}
+  #list li:hover{background:#f1f5f9}
+  #list li .dot{width:12px;height:12px;border-radius:50%;flex:none}
+  #list li .txt{flex:1}
+  .sum{font-size:14px;line-height:1.7}
+
+  .pane{position:relative;min-height:0;min-width:0;border-right:1px solid #e5e7eb;background:#fff}
+  .pane canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .pane.dark{background:#0b1220}
+  .tag{position:absolute;top:8px;right:10px;background:rgba(255,255,255,.9);padding:4px 10px;border-radius:6px;font-size:13px;z-index:2;pointer-events:none;color:#1d2330}
+  .tools{position:absolute;top:8px;left:8px;z-index:2;display:flex;gap:6px;flex-wrap:wrap}
+  .tools .btn{background:rgba(255,255,255,.92)}
+  .tools label{background:rgba(255,255,255,.92);padding:5px 9px;border-radius:8px;font-size:13px;border:1px solid #cbd5e1;cursor:pointer}
+  .hint{position:absolute;bottom:8px;right:10px;z-index:2;background:rgba(255,255,255,.9);padding:4px 10px;border-radius:6px;font-size:12px;color:#334155;pointer-events:none}
+  .pane.dark .tag,.pane.dark .hint{background:rgba(15,23,42,.85);color:#e2e8f0}
+  .pane.dark .tools .btn,.pane.dark .tools label{background:rgba(15,23,42,.85);color:#e2e8f0;border-color:#334155}
+
+  @media (max-width:900px){
+    main{grid-template-columns:1fr;height:auto}
+    aside{border-left:0;border-bottom:1px solid #e5e7eb;overflow:visible}
+    .pane{height:70vh;border-right:0;border-bottom:1px solid #e5e7eb}
+    header{height:auto}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>מודל נפחי מ-AutoCAD</h1>
+  <label class="btn primary" for="file">פתח קובץ DXF</label>
+  <input type="file" id="file" accept=".dxf">
+  <span class="muted">מכפיל יחידות (לדוגמה 0.001 אם הציור במ"מ):</span>
+  <input type="number" id="scale" value="1" step="any" min="0.000001">
+  <span class="muted" title="הסיבוב מיושר אוטומטית בעת הטעינה; אפשר לשנות ידנית">סיבוב (מעלות):</span>
+  <input type="number" id="rot" value="0" step="0.1">
+  <button class="btn" id="exportBtn">ייצא OBJ ל-SketchUp</button>
+  <button class="btn" id="saveProjBtn">שמור קובץ פרויקט</button>
+  <label class="btn" for="projFile">פתח קובץ פרויקט</label>
+  <input type="file" id="projFile" accept=".json,application/json">
+  <button class="btn danger" id="resetBtn">איפוס</button>
+  <span id="saveState" class="muted"></span>
+  <span id="status" class="muted">טרם נטען קובץ. שמרו את קובץ ה-AutoCAD כ-DXF (DWG לא נתמך בדפדפן).</span>
+</header>
+
+<main>
+  <aside>
+    <h2>חלקה / מבנה נבחר</h2>
+    <div class="box">
+      <div id="selInfo" class="muted">לחצו על חלקה בתוכנית (משמאל)</div>
+      <div id="form" hidden style="margin-top:10px">
+        <div class="field">מספר קומות
+          <input type="number" id="floors" value="1" min="1" max="300" step="1">
+        </div>
+        <div class="field">גובה קומה (מטר)
+          <input type="number" id="fh" value="3.2" min="0.1" max="50" step="0.1">
+        </div>
+        <div class="field">גובה בסיס מעל 0 (מטר)
+          <input type="number" id="base" value="0" min="-100" max="1000" step="0.1">
+        </div>
+        <div class="row">
+          <button class="btn primary" id="addBtn">הוסף מבנה</button>
+          <button class="btn" id="cancelBtn">ביטול</button>
+        </div>
+      </div>
+    </div>
+    <button class="btn" id="copyBtn" style="width:100%;margin-top:8px" disabled>העתק מבנה לחלקה אחרת</button>
+    <p class="muted" style="margin:8px 0 0">
+      העתקה: בחרו בניין, לחצו על "העתק", ואז על החלקות שבהן תרצו את אותו מבנה (בצורת החלקה החדשה). Esc לביטול.
+    </p>
+    <p class="muted" style="margin:8px 0 0">
+      טיפ: אם מוצגים מספר חלקות חופפות, לחצו עם <b>Shift</b> כדי לבחור את החלקה הגדולה ביותר שמכילה את הנקודה.
+    </p>
+
+    <h2>מבנים בתוכנית</h2>
+    <ul id="list"></ul>
+    <p id="emptyList" class="muted">עדיין אין מבנים.</p>
+
+    <h2>סיכום</h2>
+    <div class="sum muted" id="summary">—</div>
+
+    <h2>מפה חיצונית</h2>
+    <div class="box">
+      <p class="muted" style="margin:0 0 8px">עוגן גיאוגרפי: <span id="geoState">לא מוגדר</span></p>
+      <button class="btn primary" id="geoBtn" style="width:100%">קבע עוגן (3 נקודות לפחות)</button>
+      <div id="geoBox" hidden style="margin-top:8px">
+        <p id="geoMsg" class="muted" style="margin:0 0 6px"></p>
+        <div class="row">
+          <button class="btn primary" id="geoFinish" disabled>סיים עוגן</button>
+          <button class="btn" id="geoAbort">בטל</button>
+        </div>
+      </div>
+      <div class="field" style="margin-top:10px">קומות ברירת מחדל למבני OSM
+        <input type="number" id="osmFloors" value="3" min="1" max="60" step="1">
+      </div>
+      <button class="btn" id="aerialBtn" style="width:100%" disabled>טען תצ"א וטופוגרפיה לאזור</button>
+      <label class="row" style="margin-top:6px"><input type="checkbox" id="terrainOn" checked> הצג טופוגרפיה</label>
+      <button class="btn" id="osmBtn" style="width:100%;margin-top:6px" disabled>טען מבנים מ-OpenStreetMap</button>
+      <p class="muted" style="margin:8px 0 0;font-size:12px">
+        תצ"א: Esri World Imagery (בדקו את התנאים לשימוש). גבהים: AWS Terrain Tiles (Terrarium). מבנים: © OpenStreetMap contributors, ODbL.
+      </p>
+      <p class="muted" style="margin:6px 0 0;font-size:12px">
+        התצלומים לא נשמרים בפרויקט. בכל פתיחה צריך ללחוץ שוב על "טען תצ"א". העוגן והמבנים כן נשמרים.
+      </p>
+    </div>
+
+    <h2>שמש וצללים</h2>
+    <div class="box">
+      <div class="field">תאריך
+        <input type="date" id="sunDate">
+      </div>
+      <div class="field">שעה: <b id="sunTimeLbl">12:00</b>
+        <input type="range" id="sunTime" min="5" max="20" step="0.25" value="12">
+      </div>
+      <label class="row"><input type="checkbox" id="shadows" checked> הצג צללים</label>
+      <p class="muted" id="sunInfo" style="margin:8px 0 0"></p>
+      <p class="muted" style="margin:6px 0 0">מיקום: קריית מלאכי (קירוב). צפון = למעלה בתוכנית.</p>
+    </div>
+
+    <h2>צילום מסך (שכבת רקע)</h2>
+    <div class="box">
+      <label class="btn primary" for="imgFile">טען צילום מסך</label>
+      <input type="file" id="imgFile" accept="image/*">
+      <div id="calibBox" hidden style="margin-top:10px">
+        <canvas id="thumb" style="width:100%;display:block;cursor:crosshair;border:1px solid #cbd5e1;border-radius:6px"></canvas>
+        <p id="calibMsg" class="muted" style="margin:8px 0"></p>
+        <div class="row">
+          <button class="btn primary" id="calibStart">התחל כיול</button>
+          <button class="btn" id="calibUndo" hidden>בטל נקודה</button>
+          <button class="btn primary" id="calibApply" hidden>החל</button>
+          <button class="btn" id="calibCancel" hidden>ביטול</button>
+        </div>
+        <div class="field" style="margin-top:10px">שקיפות
+          <input type="range" id="opacity" min="0" max="1" step="0.05" value="0.6">
+        </div>
+        <button class="btn danger" id="imgRemove" style="width:100%">הסר צילום</button>
+      </div>
+    </div>
+  </aside>
+
+  <section class="pane" id="pane2d">
+    <span class="tag">תוכנית (דו-מימד)</span>
+    <div class="tools">
+      <button class="btn" id="fit2d">התאם תצוגה</button>
+    </div>
+    <div class="hint" id="hint2d">גלגל: זום · גרירה: הזזה · קליק: בחירה · דאבל-קליק: הגדלה</div>
+    <canvas id="c2"></canvas>
+  </section>
+
+  <section class="pane dark" id="pane3d">
+    <span class="tag" style="background:rgba(15,23,42,.85);color:#e2e8f0">תלת-מימד</span>
+    <div class="tools">
+      <button class="btn" data-view="top">מלמעלה</button>
+      <button class="btn" data-view="front">מלפנים</button>
+      <button class="btn" data-view="side">מהצד</button>
+      <button class="btn" data-view="iso">איזומטרי</button>
+      <button class="btn" data-view="iso" data-mode="all">כל התוכנית</button>
+      <label><input type="checkbox" id="edges" checked> קווי קומות</label>
+    </div>
+    <div class="hint">עכבר שמאל: סיבוב · גלגל: זום · עכבר ימין: הזזה</div>
+    <canvas id="c3"></canvas>
+  </section>
+</main>
+
+<dialog id="mapDlg" style="padding:10px;border:1px solid #cbd5e1;border-radius:10px;max-width:96vw">
+  <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+    <b>לחצו במפה על אותו מקום שבחרתם בתוכנית</b>
+    <span class="muted">גררו וזמו כדי לדייק</span>
+    <button class="btn" id="mapCancel" style="margin-inline-start:auto">ביטול</button>
+  </div>
+  <div id="leafMap" style="width:min(90vw,900px);height:60vh"></div>
+</dialog>
+<dialog id="imgDlg" style="padding:10px;border:1px solid #cbd5e1;border-radius:10px;max-width:96vw">
+  <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+    <b>בחרו נקודה בצילום</b>
+    <span class="muted">גלגל: זום · גרירה: הזזה · קליק: בחירת נקודה</span>
+    <button class="btn" id="imgDlgCancel" style="margin-inline-start:auto">ביטול</button>
+  </div>
+  <canvas id="imgBig" style="display:block;cursor:crosshair"></canvas>
+</dialog>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
+
+const $ = id => document.getElementById(id);
+const COLORS = ['#60a5fa','#34d399','#f59e0b','#f472b6','#a78bfa','#2dd4bf','#fb923c','#facc15'];
+
+// ---------- מצב ----------
+const st = {
+  polys: [],        // {pts, sp, closed, area}  pts = קואורדינטות ביחידות ציור, sp = במטרים
+  scale: 1,
+  rot: 0,           // סיבוב התוכנית במעלות (יישור לצירים)
+  img: null,        // צילום שנטען: {el, w, h}
+  bg: null,         // כיול הצילום: {img, A, opacity}  (A: מיפוי פיקסלים -> תוכנית)
+  calib: null,      // מצב כיול: {imgPts, planPts, awaitPlan}
+  geo: null,        // עוגן גיאוגרפי: {lat, lon, ax, ay}  (ax, ay = נקודת העוגן בתוכנית)
+  geoMode: null,    // null | 'plan' | 'map'
+  geoPending: null,
+  terrain: null,    // נתוני תצ"א וגבהים שנטענו לסשן (לא נשמרים)
+  osm: [],          // מבני OSM: {pts, h, base}
+  buildings: [],    // {poly, floors, h, base, color}
+  sel: -1,
+  hover: -1,
+  v: { ox: 0, oy: 0, k: 1 },
+  box: null,
+};
+
+// ---------- גאומטריה ----------
+function polyArea(pts){
+  let a = 0;
+  for (let i = 0; i < pts.length; i++){
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(a) / 2;
+}
+function inside(pt, pts){
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++){
+    const a = pts[i], b = pts[j];
+    if (((a.y > pt.y) !== (b.y > pt.y)) && (pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x)) c = !c;
+  }
+  return c;
+}
+function centroid(pts){
+  let x = 0, y = 0;
+  pts.forEach(p => { x += p.x; y += p.y; });
+  return { x: x / pts.length, y: y / pts.length };
+}
+const fmt = n => Number(n).toLocaleString('he-IL', { maximumFractionDigits: 1 });
+const bldOf = i => st.buildings.find(b => b.poly === i);
+
+// ---------- קריאת DXF ----------
+// $INSUNITS -> מטרים לכל יחידה
+const UNIT_TO_M = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
+function insUnits(text){
+  const m = text.match(/\$INSUNITS\s*\r?\n\s*70\s*\r?\n\s*(\d+)/);
+  return m ? Number(m[1]) : 0;
+}
+
+// זווית היישור: הסיבוב (במעלות) שמיישר את רוב הקווים לצירים, כמו התצוגה באוטוכד
+function dominantRotation(polys){
+  let S = 0, C = 0;
+  polys.forEach(p => {
+    const n = p.closed ? p.pts.length : p.pts.length - 1;
+    for (let i = 0; i < n; i++){
+      const a = p.pts[i], b = p.pts[(i + 1) % p.pts.length];
+      const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+      if (L < 1e-9) continue;
+      const t = Math.atan2(dy, dx);
+      S += L * Math.sin(4 * t); C += L * Math.cos(4 * t);
+    }
+  });
+  if (!S && !C) return 0;
+  const phi = Math.atan2(S, C) / 4;   // זווית הקווים הדומיננטית (מודולו 90°)
+  return -phi * 180 / Math.PI;
+}
+
+function parseDxf(text){
+  const dxf = new DxfParser().parseSync(text);
+  if (!dxf || !dxf.entities) throw new Error('לא נמצאו ישויות בקובץ');
+  const polys = [];
+  const id = (x, y) => ({ x, y });
+
+  // הולך על ישויות, מפעיל טרנספורמציה T ופותח בלוקים (INSERT) ברקורסיה
+  const walk = (ents, T, depth) => {
+    for (const e of ents || []){
+      switch (e.type){
+        case 'LWPOLYLINE':
+        case 'POLYLINE': {
+          let pts = (e.vertices || []).map(v => T(v.x, v.y));
+          if (pts.length < 2) break;
+          let closed = !!e.shape;
+          if (pts.length > 2){
+            const a = pts[0], b = pts[pts.length - 1];
+            if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-6){ closed = true; pts = pts.slice(0, -1); }
+          }
+          if (closed && pts.length < 3) closed = false;
+          polys.push({ pts, closed });
+          break;
+        }
+        case 'LINE':
+          if (e.vertices && e.vertices.length >= 2){
+            polys.push({ pts: [T(e.vertices[0].x, e.vertices[0].y), T(e.vertices[1].x, e.vertices[1].y)], closed: false });
+          }
+          break;
+        case 'CIRCLE': {
+          const n = 32, c = e.center, r = e.radius;
+          const pts = [];
+          for (let k = 0; k < n; k++){
+            const a = (2 * Math.PI * k) / n;
+            pts.push(T(c.x + r * Math.cos(a), c.y + r * Math.sin(a)));
+          }
+          polys.push({ pts, closed: true });
+          break;
+        }
+        case 'ARC': {
+          const c = e.center, r = e.radius;
+          let a0 = e.startAngle, a1 = e.endAngle;
+          if (a1 < a0) a1 += 2 * Math.PI;
+          const n = Math.max(4, Math.ceil(((a1 - a0) / (2 * Math.PI)) * 48));
+          const pts = [];
+          for (let k = 0; k <= n; k++){
+            const a = a0 + ((a1 - a0) * k) / n;
+            pts.push(T(c.x + r * Math.cos(a), c.y + r * Math.sin(a)));
+          }
+          polys.push({ pts, closed: false });
+          break;
+        }
+        case 'INSERT': {
+          const blk = dxf.blocks && dxf.blocks[e.name];
+          if (!blk || !blk.entities || depth > 6) break;
+          const sx = e.xScale ?? 1, sy = e.yScale ?? 1;
+          const rot = (e.rotation || 0) * Math.PI / 180;
+          const cs = Math.cos(rot), sn = Math.sin(rot);
+          const px = e.position.x, py = e.position.y;
+          const inner = (x, y) => {
+            const X = x * sx, Y = y * sy;
+            const q = id(px + X * cs - Y * sn, py + X * sn + Y * cs);
+            return T(q.x, q.y);
+          };
+          walk(blk.entities, inner, depth + 1);
+          break;
+        }
+        default: break;
+      }
+    }
+  };
+
+  walk(dxf.entities, id, 0);
+  return polys;
+}
+function prepPolys(){
+  const rad = st.rot * Math.PI / 180, cs = Math.cos(rad), sn = Math.sin(rad);
+  st.polys.forEach(p => {
+    p.sp = p.pts.map(q => {
+      const x = q.x * st.scale, y = q.y * st.scale;
+      return { x: x * cs - y * sn, y: x * sn + y * cs };
+    });
+    p.area = p.closed ? polyArea(p.sp) : 0;
+  });
+}
+
+// ---------- תצוגה דו-מימדית ----------
+const c2 = $('c2'), g2 = c2.getContext('2d');
+const w2s = (x, y) => [st.v.ox + x * st.v.k, st.v.oy - y * st.v.k];
+const s2w = (sx, sy) => ({ x: (sx - st.v.ox) / st.v.k, y: (st.v.oy - sy) / st.v.k });
+
+function fit2d(){
+  const W = c2.clientWidth, H = c2.clientHeight;
+  if (!st.polys.length || !W || !H) return;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  st.polys.forEach(p => p.sp.forEach(q => {
+    x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x);
+    y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+  }));
+  const bw = Math.max(x1 - x0, 1e-6), bh = Math.max(y1 - y0, 1e-6), pad = 40;
+  st.v.k = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  st.v.ox = W / 2 - cx * st.v.k;
+  st.v.oy = H / 2 + cy * st.v.k;
+}
+
+function draw2d(){
+  const dpr = window.devicePixelRatio || 1;
+  const W = c2.clientWidth, H = c2.clientHeight;
+  c2.width = W * dpr; c2.height = H * dpr;
+  const g = g2;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, W, H);
+  drawBg(g);
+
+  // מבני OSM (שכבה נפרדת)
+  (st.osm || []).forEach(o => {
+    g.beginPath();
+    o.pts.forEach((q, k) => { const [x, y] = w2s(q.x, q.y); k ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.closePath();
+    g.fillStyle = 'rgba(201,183,156,0.45)';
+    g.fill();
+    g.strokeStyle = '#8b7355';
+    g.lineWidth = 0.8;
+    g.stroke();
+  });
+
+  st.polys.forEach((p, i) => {
+    const b = bldOf(i);
+    g.beginPath();
+    p.sp.forEach((q, k) => {
+      const [x, y] = w2s(q.x, q.y);
+      k ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    if (p.closed) g.closePath();
+    if (p.closed && (b || i === st.sel)){
+      g.globalAlpha = i === st.sel ? 0.25 : 0.35;
+      g.fillStyle = i === st.sel ? '#2563eb' : b.color;
+      g.fill();
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = i === st.sel ? '#2563eb' : i === st.hover ? '#f59e0b' : '#334155';
+    g.lineWidth = (i === st.sel || i === st.hover) ? 2.5 : 1;
+    g.stroke();
+  });
+
+  // תוויות קומות
+  st.buildings.forEach(b => {
+    const p = st.polys[b.poly]; if (!p) return;
+    const c = centroid(p.sp);
+    const [x, y] = w2s(c.x, c.y);
+    g.font = '13px system-ui, Arial';
+    g.textAlign = 'center';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.9)';
+    const t = `${b.floors} קומות`;
+    g.strokeText(t, x, y);
+    g.fillStyle = '#0f172a';
+    g.fillText(t, x, y);
+  });
+
+  // נקודות הכיול בתוכנית
+  if (st.calib) st.calib.planPts.forEach((p, k) => {
+    const [x, y] = w2s(p.x, p.y);
+    g.fillStyle = '#ef4444';
+    g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 11px system-ui, Arial'; g.textAlign = 'center';
+    g.fillText(String(k + 1), x, y + 4);
+  });
+}
+
+function hitAt(sx, sy, largest){
+  const w = s2w(sx, sy);
+  let best = -1, ba = largest ? -Infinity : Infinity;
+  st.polys.forEach((p, i) => {
+    if (!p.closed || !inside(w, p.sp)) return;
+    if (largest ? p.area > ba : p.area < ba){ best = i; ba = p.area; }
+  });
+  return best;
+}
+
+let drag = null;
+const local = e => { const r = c2.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+c2.addEventListener('pointerdown', e => {
+  drag = { x: e.clientX, y: e.clientY, ox: st.v.ox, oy: st.v.oy, moved: false };
+  c2.setPointerCapture(e.pointerId);
+});
+c2.addEventListener('pointermove', e => {
+  const [mx, my] = local(e);
+  if (drag){
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (drag.moved){ st.v.ox = drag.ox + dx; st.v.oy = drag.oy + dy; draw2d(); }
+    return;
+  }
+  const h = hitAt(mx, my, false);
+  if (h !== st.hover){ st.hover = h; draw2d(); }
+});
+c2.addEventListener('pointerup', e => {
+  if (drag && !drag.moved){
+    const [mx, my] = local(e);
+    const i = hitAt(mx, my, e.shiftKey);
+    if (st.geoMode === 'plan'){
+      const w = s2w(mx, my);
+      st.geoPending = { ax: w.x, ay: w.y };
+      st.geoMode = 'map';
+      openMap();
+    } else if (st.calib){
+      if (st.calib.awaitPlan) calibPlanClick(mx, my);
+    } else if (st.copySrc){
+      if (i >= 0) placeCopy(i);
+    } else {
+      select(i);
+    }
+  }
+  drag = null;
+});
+c2.addEventListener('pointerleave', () => { if (st.hover !== -1){ st.hover = -1; draw2d(); } });
+c2.addEventListener('dblclick', e => {
+  const [mx, my] = local(e);
+  const w = s2w(mx, my);
+  st.v.k *= 2;
+  st.v.ox = mx - w.x * st.v.k;
+  st.v.oy = my + w.y * st.v.k;
+  draw2d();
+});
+c2.addEventListener('wheel', e => {
+  e.preventDefault();
+  const [mx, my] = local(e);
+  const w = s2w(mx, my);
+  st.v.k *= Math.exp(-e.deltaY * 0.001);
+  st.v.ox = mx - w.x * st.v.k;
+  st.v.oy = my + w.y * st.v.k;
+  draw2d();
+}, { passive: false });
+
+// ---------- כיול צילום מסך ----------
+// המיפוי: תוכנית = A·(u,v) + t, כאשר (u,v) הם פיקסלי הצילום
+function solve3(M, b){
+  const A = M.map((r, i) => [...r, b[i]]);
+  for (let i = 0; i < 3; i++){
+    let p = i;
+    for (let r = i + 1; r < 3; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r;
+    [A[i], A[p]] = [A[p], A[i]];
+    if (Math.abs(A[i][i]) < 1e-12) return null;
+    for (let r = 0; r < 3; r++){
+      if (r === i) continue;
+      const f = A[r][i] / A[i][i];
+      for (let c = i; c < 4; c++) A[r][c] -= f * A[i][c];
+    }
+  }
+  return [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
+}
+function fitAffine(imgPts, planPts){
+  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bx = [0, 0, 0], by = [0, 0, 0];
+  imgPts.forEach((q, k) => {
+    const row = [q.x, q.y, 1], P = planPts[k];
+    for (let i = 0; i < 3; i++){
+      bx[i] += row[i] * P.x; by[i] += row[i] * P.y;
+      for (let j = 0; j < 3; j++) M[i][j] += row[i] * row[j];
+    }
+  });
+  const r1 = solve3(M, bx), r2 = solve3(M, by);
+  if (!r1 || !r2) return null;
+  return { a: r1[0], b: r1[1], c: r1[2], d: r2[0], e: r2[1], f: r2[2] };
+}
+function drawBg(g){
+  if (!st.bg) return;
+  const A = st.bg.A, k = st.v.k, ox = st.v.ox, oy = st.v.oy;
+  g.save();
+  g.globalAlpha = st.bg.opacity;
+  // מיפוי פיקסל -> מסך: sx = ox + k·(a·u + b·v + c), sy = oy − k·(d·u + e·v + f)
+  g.transform(k * A.a, -k * A.d, k * A.b, -k * A.e, ox + k * A.c, oy - k * A.f);
+  g.drawImage(st.bg.img, 0, 0);
+  g.restore();
+}
+function calibMsg(t){ $('calibMsg').textContent = t; }
+function updateCalibButtons(){
+  const on = !!st.calib;
+  $('calibStart').hidden = on;
+  $('calibUndo').hidden = !on;
+  $('calibApply').hidden = !on;
+  $('calibCancel').hidden = !on;
+  if (on) $('calibApply').disabled = Math.min(st.calib.imgPts.length, st.calib.planPts.length) < 3;
+}
+function drawThumb(){
+  if (!st.img) return;
+  const c = $('thumb');
+  const W = c.clientWidth || 260, H = Math.round(W * st.img.h / st.img.w);
+  c.width = W; c.height = H; c.style.height = H + 'px';
+  const g = c.getContext('2d');
+  g.drawImage(st.img.el, 0, 0, W, H);
+  if (st.calib) st.calib.imgPts.forEach((p, k) => {
+    const x = p.x / st.img.w * W, y = p.y / st.img.h * H;
+    g.fillStyle = '#ef4444';
+    g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 11px system-ui, Arial'; g.textAlign = 'center';
+    g.fillText(String(k + 1), x, y + 4);
+  });
+}
+function startCalib(){
+  if (!st.img) return;
+  setCopyMode(false);
+  st.calib = { imgPts: [], planPts: [], awaitPlan: false };
+  calibMsg('לחצו על התצלום הקטן כדי לפתוח אותו בגודל מלא, ובחרו נקודה מזוהה (למשל פינת חלקה). אחר כך לחצו על אותו מקום בתוכנית. נדרשות לפחות 3 נקודות.');
+  updateCalibButtons(); drawThumb(); draw2d();
+}
+function cancelCalib(){
+  st.calib = null;
+  calibMsg(st.bg ? 'הכיול פעיל. אפשר לכוונן שקיפות או לכייל מחדש.' : 'הכיול בוטל.');
+  updateCalibButtons(); drawThumb(); draw2d();
+}
+function calibPlanClick(mx, my){
+  st.calib.planPts.push(s2w(mx, my));
+  st.calib.awaitPlan = false;
+  const n = st.calib.planPts.length;
+  calibMsg(`נקודה ${n} נקלטה. ${n >= 3 ? 'אפשר להחיל, או להוסיף עוד נקודות לדיוק.' : 'בחרו נקודה נוספת בצילום.'}`);
+  updateCalibButtons(); draw2d();
+}
+function undoCalib(){
+  const c = st.calib;
+  if (c.awaitPlan){ c.imgPts.pop(); c.awaitPlan = false; }
+  else { c.imgPts.pop(); c.planPts.pop(); }
+  calibMsg('הנקודה האחרונה בוטלה.');
+  updateCalibButtons(); drawThumb(); draw2d();
+}
+function applyCalib(){
+  const c = st.calib;
+  const n = Math.min(c.imgPts.length, c.planPts.length);
+  if (n < 3){ alert('נדרשות לפחות 3 נקודות תואמות'); return; }
+  const A = fitAffine(c.imgPts.slice(0, n), c.planPts.slice(0, n));
+  if (!A){ alert('הנקודות לא מספיקות לכיול. נסו נקודות שאינן על קו ישר אחד.'); return; }
+  let se = 0;
+  for (let k = 0; k < n; k++){
+    const p = c.imgPts[k], q = c.planPts[k];
+    const X = A.a * p.x + A.b * p.y + A.c, Y = A.d * p.x + A.e * p.y + A.f;
+    se += (X - q.x) ** 2 + (Y - q.y) ** 2;
+  }
+  const rms = Math.sqrt(se / n);
+  st.bg = { img: st.img.el, A, opacity: Number($('opacity').value), visible: true, src: 'shot' };
+  updateBg3d();
+  scheduleSave();
+  st.calib = null;
+  calibMsg(`הכיול הוחל. סטייה ממוצעת: ${fmt(rms)} מ' (קטן יותר = מדויק יותר).`);
+  updateCalibButtons(); drawThumb(); draw2d();
+}
+function removeBg(){
+  st.bg = null; st.img = null; st.imgBlob = null; st.calib = null;
+  updateBg3d();
+  scheduleSave();
+  $('calibBox').hidden = true;
+  updateCalibButtons(); draw2d();
+}
+
+// ---------- מפה חיצונית: עוגן, תצ"א, טופוגרפיה, מבני OSM ----------
+const R_EARTH = 6378137;
+const TILE = 256;
+const SRC = {
+  aerial: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+  dem: (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,
+};
+const merc = (lat, lon) => ({
+  X: R_EARTH * lon * Math.PI / 180,
+  Y: R_EARTH * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)),
+});
+const unmerc = (X, Y) => ({
+  lat: (2 * Math.atan(Math.exp(Y / R_EARTH)) - Math.PI / 2) * 180 / Math.PI,
+  lon: X / R_EARTH * 180 / Math.PI,
+});
+// כיול עוגן משלוש נקודות לפחות: תוכנית <-> מטרים מקומיים (מזרח, צפון) <-> גיאוגרפיה.
+// לא מניחים כיוון צפון: הסיבוב, קנה המידה וההזזה נגזרים מהנקודות.
+function computeGeo(pts){
+  if (!pts || pts.length < 3) throw new Error('נדרשות לפחות 3 נקודות');
+  const lat0 = pts[0].lat, lon0 = pts[0].lon;
+  const k = Math.cos(lat0 * Math.PI / 180), m0 = merc(lat0, lon0);
+  const from = pts.map(p => ({ x: p.ax, y: p.ay }));
+  const to = pts.map(p => { const m = merc(p.lat, p.lon); return { x: (m.X - m0.X) * k, y: (m.Y - m0.Y) * k }; });
+  const M = fitAffine(from, to);
+  if (!M) throw new Error('הנקודות לא מספיקות לכיול');
+  const det = M.a * M.e - M.b * M.d;
+  if (Math.abs(det) < 1e-12) throw new Error('הנקודות על קו ישר');
+  const inv = {
+    a: M.e / det, b: -M.b / det, c: (M.b * M.f - M.e * M.c) / det,
+    d: -M.d / det, e: M.a / det, f: (M.d * M.c - M.a * M.f) / det,
+  };
+  let se = 0;
+  pts.forEach((p, i) => {
+    const E = M.a * from[i].x + M.b * from[i].y + M.c, N = M.d * from[i].x + M.e * from[i].y + M.f;
+    se += (E - to[i].x) ** 2 + (N - to[i].y) ** 2;
+  });
+  return { lat0, lon0, M, inv, pts, rms: Math.sqrt(se / pts.length) };
+}
+// תוכנית (מטרים) -> גיאוגרפיה
+function planToGeo(x, y){
+  const g = st.geo, M = g.M, k = Math.cos(g.lat0 * Math.PI / 180), m0 = merc(g.lat0, g.lon0);
+  const E = M.a * x + M.b * y + M.c, N = M.d * x + M.e * y + M.f;
+  return unmerc(m0.X + E / k, m0.Y + N / k);
+}
+// גיאוגרפיה -> תוכנית (מטרים)
+function geoToPlan(lat, lon){
+  const g = st.geo, k = Math.cos(g.lat0 * Math.PI / 180), m0 = merc(g.lat0, g.lon0), m = merc(lat, lon);
+  const E = (m.X - m0.X) * k, N = (m.Y - m0.Y) * k, I = g.inv;
+  return { x: I.a * E + I.b * N + I.c, y: I.d * E + I.e * N + I.f };
+}
+function geoBox(x0, y0, x1, y1){
+  let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+  [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].forEach(([x, y]) => {
+    const p = planToGeo(x, y);
+    la0 = Math.min(la0, p.lat); la1 = Math.max(la1, p.lat);
+    lo0 = Math.min(lo0, p.lon); lo1 = Math.max(lo1, p.lon);
+  });
+  return { lat0: la0, lat1: la1, lon0: lo0, lon1: lo1 };
+}
+function planRectOfBox(box){ return { x0: box.min.x, x1: box.max.x, y0: -box.max.z, y1: -box.min.z }; }
+const lon2px = (lon, z) => (lon + 180) / 360 * TILE * 2 ** z;
+const lat2px = (lat, z) => (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * TILE * 2 ** z;
+function tileRange(bb, z){
+  return {
+    tx0: Math.floor(lon2px(bb.lon0, z) / TILE), tx1: Math.floor(lon2px(bb.lon1, z) / TILE),
+    ty0: Math.floor(lat2px(bb.lat1, z) / TILE), ty1: Math.floor(lat2px(bb.lat0, z) / TILE),
+  };
+}
+function pickZoom(bb, zMax, zMin){
+  for (let z = zMax; z >= zMin; z--){
+    const r = tileRange(bb, z);
+    if (r.tx1 - r.tx0 + 1 <= 16 && r.ty1 - r.ty0 + 1 <= 16) return z;
+  }
+  throw new Error('האזור גדול מדי. בחרו אזור קטן יותר.');
+}
+function loadTile(url){
+  return new Promise(res => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => res(im);
+    im.onerror = () => res(null);
+    im.src = url;
+  });
+}
+async function buildMosaic(bb, z, src){
+  const r = tileRange(bb, z);
+  const nx = r.tx1 - r.tx0 + 1, ny = r.ty1 - r.ty0 + 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = nx * TILE; canvas.height = ny * TILE;
+  const g = canvas.getContext('2d');
+  const jobs = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++){
+    jobs.push(loadTile(src(z, r.tx0 + i, r.ty0 + j)).then(im => { if (im) g.drawImage(im, i * TILE, j * TILE); }));
+  }
+  await Promise.all(jobs);
+  return { canvas, z, W: canvas.width, H: canvas.height, px0: r.tx0 * TILE, py0: r.ty0 * TILE };
+}
+// מיפוי פיקסלי הצילום לתוכנית (אפיני, כי מרקטור מקומי כמעט מדויק)
+function mosaicAffine(m){
+  const g = st.geo, k = Math.cos(g.lat0 * Math.PI / 180), m0 = merc(g.lat0, g.lon0);
+  const world = TILE * 2 ** m.z, C = 2 * Math.PI * R_EARTH, I = g.inv;
+  // פיקסל (u,v) של הצילום -> תוכנית; המיפוי אפיני, לכן מחשבים שלוש נקודות ושואבים ממנה את המטריצה
+  const toPlan = (u, v) => {
+    const X = ((m.px0 + u) / world - 0.5) * C, Y = (0.5 - (m.py0 + v) / world) * C;
+    const E = (X - m0.X) * k, N = (Y - m0.Y) * k;
+    return { x: I.a * E + I.b * N + I.c, y: I.d * E + I.e * N + I.f };
+  };
+  const P0 = toPlan(0, 0), Pu = toPlan(1, 0), Pv = toPlan(0, 1);
+  return {
+    a: Pu.x - P0.x, b: Pv.x - P0.x, c: P0.x,
+    d: Pu.y - P0.y, e: Pv.y - P0.y, f: P0.y,
+    s: Math.hypot(Pu.x - P0.x, Pu.y - P0.y),
+  };
+}
+// גובה (מטרים) מתוך אריחי Terrarium: R·256 + G + B/256 − 32768
+function demHeightAt(t, x, y){
+  const p = planToGeo(x, y);
+  const gx = lon2px(p.lon, t.z) - t.px0, gy = lat2px(p.lat, t.z) - t.py0;
+  const cx = Math.min(t.W - 1.001, Math.max(0, gx)), cy = Math.min(t.H - 1.001, Math.max(0, gy));
+  const ix = Math.floor(cx), iy = Math.floor(cy), fx = cx - ix, fy = cy - iy;
+  const d = t.data;
+  const at = (i, j) => { const o = (j * t.W + i) * 4; return d[o] * 256 + d[o + 1] + d[o + 2] / 256 - 32768; };
+  const h00 = at(ix, iy), h10 = at(ix + 1, iy), h01 = at(ix, iy + 1), h11 = at(ix + 1, iy + 1);
+  return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
+}
+let terrainMesh = null;
+function buildTerrainMesh(){
+  if (terrainMesh){
+    scene.remove(terrainMesh);
+    terrainMesh.geometry.dispose();
+    terrainMesh.material.map && terrainMesh.material.map.dispose();
+    terrainMesh.material.dispose();
+    terrainMesh = null;
+  }
+  const t = st.terrain; if (!t) return;
+  const A = t.A, N = 120;
+  const pos = [], uv = [], idx = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++){
+    const fu = i / (N - 1), fv = j / (N - 1);
+    const u = fu * t.aW, v = fv * t.aH;                       // פיקסלי הצילום
+    const x = A.a * u + A.b * v + A.c, y = A.d * u + A.e * v + A.f;
+    pos.push(x, demHeightAt(t, x, y) - t.h0, -y);
+    uv.push(fu, 1 - fv);
+  }
+  for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++){
+    const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const tex = new THREE.Texture(t.aerialCanvas);
+  tex.needsUpdate = true;
+  terrainMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
+  terrainMesh.receiveShadow = true;
+  scene.add(terrainMesh);
+}
+function applyVisibility(){
+  const on = !!st.terrain && $('terrainOn').checked;
+  if (terrainMesh) terrainMesh.visible = on;
+  bgGroup.visible = !on;
+  if (groundShadow) groundShadow.visible = !on;
+  if (grid) grid.visible = !on;
+}
+async function loadAerial(){
+  if (!st.geo) return;
+  const r = planRectOfBox(st.allBox), pad = 50;
+  const bb = geoBox(r.x0 - pad, r.y0 - pad, r.x1 + pad, r.y1 + pad);
+  const zA = pickZoom(bb, 19, 10);
+  const aerial = await buildMosaic(bb, zA, SRC.aerial);
+  const zD = pickZoom(bb, 15, 8);
+  const dem = await buildMosaic(bb, zD, SRC.dem);
+  const data = dem.canvas.getContext('2d').getImageData(0, 0, dem.W, dem.H).data;
+  const A = mosaicAffine(aerial);
+  st.terrain = { z: dem.z, W: dem.W, H: dem.H, px0: dem.px0, py0: dem.py0, data, h0: 0, A, aW: aerial.W, aH: aerial.H, aerialCanvas: aerial.canvas };
+  st.terrain.h0 = demHeightAt(st.terrain, st.geo.pts[0].ax, st.geo.pts[0].ay);
+  st.img = { el: aerial.canvas, w: aerial.W, h: aerial.H };
+  st.imgBlob = null;
+  st.bg = { img: aerial.canvas, A, opacity: Number($('opacity').value), visible: true, src: 'mosaic' };
+  $('calibBox').hidden = false;
+  buildTerrainMesh();
+  updateBg3d();
+  rebuild3d();
+  draw2d();
+  drawThumb();
+}
+async function loadOsm(){
+  if (!st.geo) return;
+  const box = st.bldBox || st.allBox, pad = st.bldBox ? 150 : 0;
+  const r = planRectOfBox(box);
+  const bb = geoBox(r.x0 - pad, r.y0 - pad, r.x1 + pad, r.y1 + pad);
+  const area = (r.x1 - r.x0 + 2 * pad) * (r.y1 - r.y0 + 2 * pad);
+  if (area > 4e6 && !confirm(`האזור גדול (כ-${fmt(area / 1e6)} קמ"ר) וההורדה עשויה להיות כבדה. להמשיך?`)) return;
+  const q = `[out:json][timeout:90];way["building"](${bb.lat0},${bb.lon0},${bb.lat1},${bb.lon1});out geom;`;
+  const res = await fetch('https://overpass-api.de/api/interpreter?' + new URLSearchParams({ data: q }));
+  if (!res.ok) throw new Error('שרת OSM החזיר שגיאה ' + res.status);
+  const j = await res.json();
+  const floors = Math.max(1, Math.round(Number($('osmFloors').value) || 3));
+  st.osm = [];
+  j.elements.forEach(e => {
+    if (!e.geometry || e.geometry.length < 4) return;
+    let pts = e.geometry.map(p => geoToPlan(p.lat, p.lon));
+    const f = pts[0], l = pts[pts.length - 1];
+    if (Math.hypot(f.x - l.x, f.y - l.y) < 1e-6) pts = pts.slice(0, -1);
+    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+    const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    const t = e.tags || {};
+    let h = parseFloat(String(t.height || '').replace(',', '.'));
+    if (!(h > 0)){
+      const lv = parseFloat(t['building:levels']);
+      h = lv > 0 ? lv * 3.2 : floors * 3.2;
+    }
+    const base = st.terrain ? demHeightAt(st.terrain, cx, cy) - st.terrain.h0 : 0;
+    st.osm.push({ pts, h, base });
+  });
+  rebuild3d();
+  draw2d();
+  scheduleSave();
+  $('status').textContent = `נטענו ${st.osm.length} מבנים מ-OpenStreetMap (© OSM contributors, ODbL)`;
+}
+function updateGeoUi(){
+  $('geoState').textContent = st.geo ? `${st.geo.pts.length} נקודות, סטייה ממוצעת ${fmt(st.geo.rms)} מ'` : 'לא מוגדר';
+  $('aerialBtn').disabled = !st.geo;
+  $('osmBtn').disabled = !st.geo;
+}
+function geoUiMsg(){
+  const n = (st.geoPts || []).length;
+  $('geoMsg').textContent = st.geoMode === 'plan'
+    ? `נקודה ${n + 1}: לחצו בתוכנית על מקום מזוהה`
+    : `נקודה ${n + 1}: לחצו במפה על אותו מקום`;
+  $('geoFinish').disabled = n < 3;
+  $('geoBox').hidden = false;
+}
+function startGeo(){
+  setCopyMode(false);
+  st.geoPts = [];
+  st.geoMode = 'plan';
+  c2.style.cursor = 'crosshair';
+  geoUiMsg();
+}
+function finishGeo(){
+  try {
+    st.geo = computeGeo(st.geoPts);
+  } catch (err){
+    alert(err.message + '. בחרו נקודות רחוקות זו מזו ולא על קו ישר.');
+    return;
+  }
+  st.geoPts = []; st.geoMode = null;
+  c2.style.cursor = 'default';
+  $('geoBox').hidden = true;
+  updateGeoUi();
+  scheduleSave();
+  draw2d();
+  if (st.geo.rms > 3) alert(`העוגן נקבע, אבל הסטייה הממוצעת היא ${fmt(st.geo.rms)} מ'. אם זה נראה לא נכון, בטלו וקבעו מחדש בנקודות מדויקות יותר.`);
+}
+function cancelGeo(){
+  st.geoPts = []; st.geoMode = null;
+  c2.style.cursor = 'default';
+  $('geoBox').hidden = true;
+  $('mapDlg').close();
+  updateGeoUi();
+  draw2d();
+}
+let leaf = null;
+function openMap(){
+  $('mapDlg').showModal();
+  setTimeout(() => {
+    if (!leaf){
+      leaf = L.map('leafMap');
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+      }).addTo(leaf);
+      // שכבת שמות רחובות ומקומות מעל התצלום, לעזור בזיהוי המקום
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, attribution: 'Labels © Esri',
+      }).addTo(leaf);
+      leaf.on('click', e => {
+        if (st.geoMode !== 'map') return;
+        st.geoPts.push({ ax: st.geoPending.ax, ay: st.geoPending.ay, lat: e.latlng.lat, lon: e.latlng.lng });
+        st.geoMode = 'plan';
+        $('mapDlg').close();
+        geoUiMsg();
+        draw2d();
+      });
+    }
+    const last = (st.geoPts || []).slice(-1)[0];
+    const ctr = last ? [last.lat, last.lon] : (st.geo ? [st.geo.lat0, st.geo.lon0] : [31.73, 34.75]);
+    leaf.setView(ctr, last || st.geo ? 18 : 16);
+    leaf.invalidateSize();
+  }, 50);
+}
+async function runSafe(fn){
+  try {
+    $('status').textContent = 'טוען...';
+    await fn();
+  } catch (err){
+    alert('שגיאה: ' + err.message);
+    $('status').textContent = 'הטעינה נכשלה';
+  }
+}
+$('geoBtn').addEventListener('click', startGeo);
+$('geoFinish').addEventListener('click', finishGeo);
+$('geoAbort').addEventListener('click', cancelGeo);
+$('mapCancel').addEventListener('click', () => {
+  // מבטל רק את הנקודה הנוכחית ומחזיר לתוכנית
+  if (st.geoMode === 'map'){ st.geoMode = 'plan'; $('mapDlg').close(); geoUiMsg(); }
+});
+$('aerialBtn').addEventListener('click', () => runSafe(loadAerial));
+$('osmBtn').addEventListener('click', () => runSafe(loadOsm));
+$('terrainOn').addEventListener('change', applyVisibility);
+
+// ---------- שמש וצללים ----------
+const SITE = { lat: 31.73, lon: 34.75 };   // קריית מלאכי (קירוב)
+
+function sunPos(dateStr, hour){
+  const [Y, M, D] = dateStr.split('-').map(Number);
+  // השעה המקומית (שעון ישראל לפי אזור הזמן של המחשב) -> UTC
+  const dt = new Date(Y, M - 1, D, Math.floor(hour), Math.round((hour % 1) * 60));
+  const utcHours = dt.getUTCHours() + dt.getUTCMinutes() / 60;
+  const n = Math.floor((Date.UTC(Y, M - 1, D) - Date.UTC(Y, 0, 0)) / 864e5);
+  const B = 2 * Math.PI * (n - 81) / 364;
+  const eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B); // דקות
+  const solar = utcHours + SITE.lon / 15 + eot / 60;                          // שעון שמש
+  const H = (solar - 12) * 15 * Math.PI / 180;
+  const decl = -23.44 * Math.PI / 180 * Math.cos(2 * Math.PI * (n + 10) / 365);
+  const phi = SITE.lat * Math.PI / 180;
+  const sinAlt = Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * Math.cos(decl) * Math.cos(H);
+  const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
+  const cosAz = (Math.sin(decl) - Math.sin(phi) * sinAlt) / (Math.cos(phi) * Math.cos(alt));
+  let az = Math.acos(Math.max(-1, Math.min(1, cosAz)));   // מהצפון, בכיוון השעון
+  if (H > 0) az = 2 * Math.PI - az;
+  return { alt, az };
+}
+function hm(h){
+  const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+function updateSun(){
+  if (!$('sunDate').value) $('sunDate').value = new Date().toLocaleDateString('sv-SE');
+  const hour = Number($('sunTime').value);
+  $('sunTimeLbl').textContent = hm(hour);
+  const { alt, az } = sunPos($('sunDate').value, hour);
+  const day = alt > 0;
+  // כיוון מהמטרה אל השמש בעולם התלת-מימד: צפון של התוכנית = -Z
+  const dir = new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+  const box = st.bldBox || st.allBox;
+  const c = box.getCenter(new THREE.Vector3());
+  const bs = box.getSize(new THREE.Vector3());
+  const R = bs.length() / 2 + 10 + bs.y * 4;   // מרחב מספיק לצללים ארוכים של שמש נמוכה
+  sun.target.position.copy(c);
+  sun.position.copy(c).addScaledVector(dir, R * 3);
+  const sc = sun.shadow.camera;
+  sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R;
+  sc.near = 0.5; sc.far = R * 8;
+  sc.updateProjectionMatrix();
+  const shadows = $('shadows').checked;
+  r3.shadowMap.enabled = shadows;
+  sun.castShadow = shadows;
+  sun.intensity = day ? 0.5 + 1.5 * Math.sin(alt) : 0;
+  hemi.intensity = day ? 0.6 + 0.5 * Math.sin(alt) : 0.25;
+  $('sunInfo').textContent = day
+    ? `גובה השמש ${(alt * 180 / Math.PI).toFixed(1)}°, כיוון ${(az * 180 / Math.PI).toFixed(0)}° מהצפון`
+    : 'השמש מתחת לאופק';
+}
+let groundShadow = null;
+function updateGround(){
+  if (groundShadow){
+    scene.remove(groundShadow);
+    groundShadow.geometry.dispose();
+    groundShadow.material.dispose();
+    groundShadow = null;
+  }
+  const box = st.bldBox || st.allBox;
+  const c = box.getCenter(new THREE.Vector3());
+  const s = box.getSize(new THREE.Vector3());
+  const size = Math.max(s.x, s.z, 20) * 2 + s.y * 8;
+  const geo = new THREE.PlaneGeometry(size, size);
+  geo.rotateX(-Math.PI / 2);
+  // קרקע בהירה שמקבלת צללים (רקע כהה לא מציג צל שחור)
+  groundShadow = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#d6dde6', roughness: 1, metalness: 0 }));
+  groundShadow.position.set(c.x, -0.02, c.z);
+  groundShadow.receiveShadow = true;
+  scene.add(groundShadow);
+}
+
+// ---------- צפייה מוגדלת לבחירת נקודות בצילום ----------
+const big = $('imgBig'), gb = big.getContext('2d');
+let vz = { k: 1, ox: 0, oy: 0 }, bigDrag = null;
+function openBig(){
+  if (!st.img || !st.calib) return;
+  const W = Math.round(Math.min(window.innerWidth * 0.94, 1400));
+  const H = Math.round(Math.min(window.innerHeight * 0.72, 900));
+  big.width = W; big.height = H;
+  big.style.width = W + 'px'; big.style.height = H + 'px';
+  const k = Math.min(W / st.img.w, H / st.img.h);
+  vz = { k, ox: (W - st.img.w * k) / 2, oy: (H - st.img.h * k) / 2 };
+  drawBig();
+  $('imgDlg').showModal();
+}
+function drawBig(){
+  gb.clearRect(0, 0, big.width, big.height);
+  gb.drawImage(st.img.el, vz.ox, vz.oy, st.img.w * vz.k, st.img.h * vz.k);
+  if (st.calib) st.calib.imgPts.forEach((p, k) => {
+    const x = vz.ox + p.x * vz.k, y = vz.oy + p.y * vz.k;
+    gb.fillStyle = '#ef4444';
+    gb.beginPath(); gb.arc(x, y, 8, 0, Math.PI * 2); gb.fill();
+    gb.fillStyle = '#fff'; gb.font = 'bold 13px system-ui, Arial'; gb.textAlign = 'center';
+    gb.fillText(String(k + 1), x, y + 5);
+  });
+}
+big.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = big.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const ix = (mx - vz.ox) / vz.k, iy = (my - vz.oy) / vz.k;
+  vz.k *= Math.exp(-e.deltaY * 0.0015);
+  vz.ox = mx - ix * vz.k; vz.oy = my - iy * vz.k;
+  drawBig();
+}, { passive: false });
+big.addEventListener('pointerdown', e => {
+  bigDrag = { x: e.clientX, y: e.clientY, ox: vz.ox, oy: vz.oy, moved: false };
+  big.setPointerCapture(e.pointerId);
+});
+big.addEventListener('pointermove', e => {
+  if (!bigDrag) return;
+  const dx = e.clientX - bigDrag.x, dy = e.clientY - bigDrag.y;
+  if (Math.hypot(dx, dy) > 4) bigDrag.moved = true;
+  if (bigDrag.moved){ vz.ox = bigDrag.ox + dx; vz.oy = bigDrag.oy + dy; drawBig(); }
+});
+big.addEventListener('pointerup', e => {
+  const moved = bigDrag && bigDrag.moved;
+  bigDrag = null;
+  if (moved || !st.calib) return;
+  const r = big.getBoundingClientRect();
+  const u = (e.clientX - r.left - vz.ox) / vz.k;
+  const v = (e.clientY - r.top - vz.oy) / vz.k;
+  if (u < 0 || v < 0 || u > st.img.w || v > st.img.h) return;
+  st.calib.imgPts.push({ x: u, y: v });
+  st.calib.awaitPlan = true;
+  $('imgDlg').close();
+  calibMsg(`נקודה ${st.calib.imgPts.length} בצילום. עכשיו לחצו על אותו מקום בתוכנית (בחלון הדו-מימד).`);
+  updateCalibButtons(); drawThumb();
+});
+
+// ---------- תלת-מימד ----------
+const c3 = $('c3');
+const r3 = new THREE.WebGLRenderer({ canvas: c3, antialias: true });
+r3.setPixelRatio(window.devicePixelRatio || 1);
+r3.shadowMap.enabled = true;
+r3.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0b1220');
+const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 1e6);
+cam.position.set(200, 200, 200);
+const ctl = new OrbitControls(cam, c3);
+ctl.enableDamping = true;
+const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 1.1);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(1, 2, 1.5);
+scene.add(sun);
+scene.add(sun.target);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+const content = new THREE.Group();
+scene.add(content);
+
+// שכבת הצילום בתלת-מימד: מישור על הקרקע, מעוות לפי אותו כיול. לא נכנס לייצוא OBJ.
+const bgGroup = new THREE.Group();
+scene.add(bgGroup);
+let bgTex = null;
+function updateBg3d(){
+  while (bgGroup.children.length){
+    const m = bgGroup.children.pop();
+    m.geometry.dispose();
+    m.material.map && m.material.map.dispose();
+    m.material.dispose();
+  }
+  if (bgTex){ bgTex.dispose(); bgTex = null; }
+  if (!st.bg) return;
+  const A = st.bg.A, W = st.img.w, H = st.img.h;
+  const corners = [[0, 0], [W, 0], [W, H], [0, H]];   // פינות הצילום בפיקסלים
+  const pos = [], uv = [];
+  corners.forEach(([u, v]) => {
+    const x = A.a * u + A.b * v + A.c;     // תוכנית
+    const y = A.d * u + A.e * v + A.f;
+    pos.push(x, 0.03, -y);                 // עולם תלת-מימד: y של התוכנית -> -Z
+    uv.push(u / W, 1 - v / H);             // הטקסטורה הפוכה לאורך Y
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  bgTex = new THREE.Texture(st.img.el);
+  bgTex.needsUpdate = true;
+  const mat = new THREE.MeshBasicMaterial({
+    map: bgTex, transparent: true, opacity: st.bg.opacity,
+    side: THREE.DoubleSide, depthWrite: false,
+  });
+  bgGroup.add(new THREE.Mesh(geo, mat));
+}
+let grid = null;
+
+function resize3d(){
+  const W = c3.clientWidth, H = c3.clientHeight;
+  if (!W || !H) return;
+  r3.setSize(W, H, false);
+  cam.aspect = W / H;
+  cam.updateProjectionMatrix();
+}
+(function loop(){
+  ctl.update();
+  r3.render(scene, cam);
+  requestAnimationFrame(loop);
+})();
+
+function clearContent(){
+  while (content.children.length){
+    const o = content.children.pop();
+    o.traverse(c => {
+      if (c.geometry) c.geometry.dispose();
+      if (c.material) (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => m.dispose());
+    });
+  }
+}
+
+function rebuild3d(){
+  clearContent();
+
+  // קווי התוכנית (כבישים, גבולות וכו') על הקרקע
+  const lineMat = new THREE.LineBasicMaterial({ color: '#94a3b8' });
+  st.polys.forEach(p => {
+    const pts = p.sp.map(q => new THREE.Vector3(q.x, 0.02, -q.y));
+    if (p.closed) pts.push(pts[0].clone());
+    content.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+  });
+
+  // מבנים: כל קומה היא תיבה נפרדת
+  let maxH = 0;
+  st.buildings.forEach(b => {
+    const p = st.polys[b.poly];
+    if (!p || !p.closed) return;
+    const shape = new THREE.Shape(p.sp.map(q => new THREE.Vector2(q.x, q.y)));
+    for (let f = 0; f < b.floors; f++){
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: b.h, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);                 // מישור התוכנית -> XZ, הגובה -> Y
+      geo.translate(0, b.base + f * b.h, 0);
+      const col = new THREE.Color(b.color);
+      col.offsetHSL(0, 0, f % 2 ? -0.06 : 0.03);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: col, roughness: 0.7, metalness: 0 }));
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      content.add(mesh);
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo, 20),
+        new THREE.LineBasicMaterial({ color: '#0f172a' })
+      );
+      edges.userData.edge = true;
+      edges.visible = $('edges').checked;
+      content.add(edges);
+    }
+    maxH = Math.max(maxH, b.base + b.floors * b.h);
+  });
+
+  // מבני OSM: גוף אחד לכל מבנה, בגובה שחושב (מתיוג או ברירת מחדל)
+  const osmMat = new THREE.MeshStandardMaterial({ color: '#c9b79c', roughness: 0.9, metalness: 0 });
+  (st.osm || []).forEach(o => {
+    if (!o.pts || o.pts.length < 3) return;
+    const shape = new THREE.Shape(o.pts.map(q => new THREE.Vector2(q.x, q.y)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: o.h, bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, o.base || 0, 0);
+    const mesh = new THREE.Mesh(geo, osmMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    content.add(mesh);
+  });
+
+  // תיבות למבטים: כל התוכנית, ותיבת המבנים בלבד
+  const boundsOf = (list, h) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    list.forEach(p => p.sp.forEach(q => {
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x);
+      y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }));
+    if (x0 === Infinity){ x0 = 0; x1 = 50; y0 = 0; y1 = 50; }
+    return new THREE.Box3(new THREE.Vector3(x0, 0, -y1), new THREE.Vector3(x1, Math.max(h, 1), -y0));
+  };
+  st.allBox = boundsOf(st.polys, 0);
+  const bpolys = st.buildings.map(b => st.polys[b.poly]).filter(Boolean);
+  st.bldBox = bpolys.length ? boundsOf(bpolys, maxH) : null;
+
+  // רשת קרקע לפי כל התוכנית
+  if (grid) scene.remove(grid);
+  const c = st.allBox.getCenter(new THREE.Vector3());
+  const s = st.allBox.getSize(new THREE.Vector3());
+  const div = Math.min(300, Math.max(10, Math.ceil(Math.max(s.x, s.z) / 10)));
+  grid = new THREE.GridHelper(div * 10, div, '#334155', '#1e293b');
+  grid.position.set(c.x, 0, c.z);
+  scene.add(grid);
+  updateGround();
+  updateSun();
+  applyVisibility();
+}
+
+// mode: 'auto' = המבנים אם יש, אחרת כל התוכנית | 'all' = כל התוכנית
+function setView(v, mode = 'auto'){
+  const box = (mode === 'all' || !st.bldBox) ? st.allBox : st.bldBox;
+  if (!box) return;
+  const c = box.getCenter(new THREE.Vector3());
+  const s = box.getSize(new THREE.Vector3());
+  const d = Math.max(s.x, s.y, s.z, 10) * 1.6;
+  const dirs = { top: [0, 1, 0.0001], front: [0, 0.35, 1], side: [1, 0.35, 0], iso: [1, 0.8, 1] };
+  const dir = new THREE.Vector3(...dirs[v]).normalize();
+  ctl.target.copy(c);
+  cam.position.copy(c).addScaledVector(dir, d);
+  cam.near = Math.max(0.05, d / 1000);
+  cam.far = d * 200;
+  cam.updateProjectionMatrix();
+  ctl.update();
+}
+document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view, b.dataset.mode || 'auto')));
+$('edges').addEventListener('change', () => content.traverse(o => { if (o.userData.edge) o.visible = $('edges').checked; }));
+
+// ---------- רשימה וטופס ----------
+// העתקת מבנה: המבנה המועתק לוקח את הצורה של החלקה החדשה ואת התכונות של המקור
+function setCopyMode(on){
+  const src = on && st.sel >= 0 ? bldOf(st.sel) : null;
+  st.copySrc = src ? { floors: src.floors, h: src.h, base: src.base, color: src.color } : null;
+  c2.style.cursor = st.copySrc ? 'copy' : 'default';
+  $('hint2d').textContent = st.copySrc
+    ? 'מצב העתקה: לחצו על חלקה כדי להעתיק אליה את המבנה · Esc לביטול'
+    : 'גלגל: זום · גרירה: הזזה · קליק: בחירה · דאבל-קליק: הגדלה';
+  $('copyBtn').textContent = st.copySrc ? 'בטל העתקה' : 'העתק מבנה לחלקה אחרת';
+  $('copyBtn').disabled = !st.copySrc && !(st.sel >= 0 && bldOf(st.sel));
+}
+
+function placeCopy(i){
+  const src = st.copySrc;
+  const existing = bldOf(i);
+  if (existing && !confirm(`בחלקה הזו כבר יש מבנה (${existing.floors} קומות). להחליף אותו?`)) return;
+  st.buildings = st.buildings.filter(b => b.poly !== i);
+  st.buildings.push({ poly: i, floors: src.floors, h: src.h, base: src.base, color: src.color });
+  refresh();
+  select(i);
+}
+
+function select(i){
+  st.sel = i;
+  $('copyBtn').disabled = !st.copySrc && !(i >= 0 && bldOf(i));
+  if (i < 0){
+    $('selInfo').textContent = 'לחצו על חלקה בתוכנית (משמאל)';
+    $('form').hidden = true;
+  } else {
+    const p = st.polys[i], b = bldOf(i);
+    $('selInfo').textContent = `שטח החלקה: ${fmt(p.area)} מ"ר`;
+    $('floors').value = b ? b.floors : 1;
+    $('fh').value = b ? b.h : 3.2;
+    $('base').value = b ? b.base : 0;
+    $('addBtn').textContent = b ? 'עדכן מבנה' : 'הוסף מבנה';
+    $('form').hidden = false;
+  }
+  draw2d();
+}
+
+function addBuilding(){
+  if (st.sel < 0) return;
+  const floors = Math.round(Number($('floors').value));
+  const h = Number($('fh').value);
+  const base = Number($('base').value);
+  if (!(floors >= 1 && floors <= 300) || !(h >= 0.1 && h <= 50) || !Number.isFinite(base)){
+    alert('בדקו את הערכים: קומות 1–300, גובה קומה 0.1–50 מטר');
+    return;
+  }
+  const idx = st.buildings.findIndex(b => b.poly === st.sel);
+  const color = idx >= 0 ? st.buildings[idx].color : COLORS[st.buildings.length % COLORS.length];
+  const rec = { poly: st.sel, floors, h, base, color };
+  if (idx >= 0) st.buildings[idx] = rec; else st.buildings.push(rec);
+  refresh();
+  select(st.sel);
+}
+
+function removeBuilding(i){
+  st.buildings = st.buildings.filter(b => b.poly !== i);
+  refresh();
+  select(st.sel);
+}
+
+function renderList(){
+  const list = $('list');
+  list.innerHTML = '';
+  $('emptyList').hidden = st.buildings.length > 0;
+  let built = 0, volume = 0;
+  st.buildings.forEach(b => {
+    const p = st.polys[b.poly]; if (!p) return;
+    const footprint = p.area;
+    built += footprint * b.floors;
+    volume += footprint * b.floors * b.h;
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="dot" style="background:${b.color}"></span>
+      <span class="txt">${b.floors} קומות × ${fmt(b.h)} מ' · שטח קומה ${fmt(footprint)} מ"ר<br>
+      <span class="muted">גובה כולל ${fmt(b.base + b.floors * b.h)} מ'</span></span>`;
+    const del = document.createElement('button');
+    del.className = 'btn danger';
+    del.textContent = 'מחק';
+    del.addEventListener('click', ev => { ev.stopPropagation(); removeBuilding(b.poly); });
+    li.appendChild(del);
+    li.addEventListener('click', () => { select(b.poly); });
+    list.appendChild(li);
+  });
+  $('summary').innerHTML = st.polys.length
+    ? `מבנים: ${st.buildings.length}<br>שטח בנוי כולל: ${fmt(built)} מ"ר<br>נפח כולל: ${fmt(volume)} מ"ק`
+    : '—';
+  $('exportBtn').disabled = !st.buildings.length;
+}
+
+function refresh(){
+  draw2d();
+  rebuild3d();
+  renderList();
+  scheduleSave();
+}
+
+// ---------- שמירה בדפדפן (IndexedDB) וקובץ פרויקט ----------
+const DB_NAME = 'massing', STORE = 'kv';
+function openDb(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function dbPut(key, val){
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(val, key);
+    tx.oncomplete = () => { db.close(); res(); };
+    tx.onerror = () => { db.close(); rej(tx.error); };
+  });
+}
+async function dbGet(key){
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE, 'readonly');
+    const q = tx.objectStore(STORE).get(key);
+    q.onsuccess = () => { db.close(); res(q.result); };
+    q.onerror = () => { db.close(); rej(q.error); };
+  });
+}
+function snapshot(){
+  return {
+    dxf: st.dxfText || null,
+    scale: st.scale,
+    rot: st.rot,
+    buildings: st.buildings,
+    image: st.imgBlob || null,
+    bg: st.bg && st.bg.src === 'shot' ? { A: st.bg.A, opacity: st.bg.opacity } : null,
+    geo: st.geo ? { pts: st.geo.pts } : null,
+    osm: st.osm || [],
+  };
+}
+let saveTimer = null;
+function scheduleSave(){
+  if (st.restoring) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try {
+      await dbPut('project', snapshot());
+      $('saveState').textContent = 'נשמר אוטומטית';
+    } catch (err){
+      $('saveState').textContent = 'השמירה האוטומטית לא זמינה';
+    }
+  }, 400);
+}
+function loadImageBlob(blob, bgInfo){
+  return new Promise(res => {
+    const el = new Image();
+    el.onload = () => {
+      st.img = { el, w: el.naturalWidth, h: el.naturalHeight };
+      st.imgBlob = blob;
+      st.bg = bgInfo ? { img: el, A: bgInfo.A, opacity: bgInfo.opacity, visible: true, src: 'shot' } : null;
+      if (bgInfo) $('opacity').value = bgInfo.opacity;
+      $('calibBox').hidden = false;
+      calibMsg(bgInfo ? 'הכיול נטען מהפרויקט השמור.' : 'הצילום נטען. לחצו "התחל כיול".');
+      updateCalibButtons(); drawThumb(); updateBg3d(); draw2d();
+      res();
+    };
+    el.onerror = () => res();
+    el.src = URL.createObjectURL(blob);
+  });
+}
+async function applySnapshot(s){
+  st.restoring = true;   // בזמן טעינה לא שומרים כדי לא לדרוס את הנתונים השמורים
+  try { await applySnapshotBody(s); }
+  finally { st.restoring = false; scheduleSave(); }
+}
+async function applySnapshotBody(s){
+  if (s.dxf){
+    st.dxfText = s.dxf;
+    st.polys = parseDxf(s.dxf);
+    st.scale = s.scale ?? 1;
+    st.rot = s.rot ?? 0;
+    $('scale').value = st.scale;
+    $('rot').value = Number(st.rot).toFixed(1);
+  } else {
+    st.dxfText = null;
+    st.polys = [];
+  }
+  st.buildings = s.buildings || [];
+  st.geo = null;
+  try { if (s.geo && s.geo.pts && s.geo.pts.length >= 3) st.geo = computeGeo(s.geo.pts); } catch (err){ st.geo = null; }
+  st.osm = s.osm || [];
+  st.terrain = null;
+  buildTerrainMesh();
+  updateGeoUi();
+  st.sel = -1; st.hover = -1;
+  setCopyMode(false);
+  st.img = null; st.imgBlob = null; st.bg = null; st.calib = null;
+  $('calibBox').hidden = true;
+  prepPolys();
+  resize3d();
+  fit2d();
+  refresh();
+  select(-1);
+  setView('iso');
+  if (s.image) await loadImageBlob(s.image, s.bg || null);
+  else updateBg3d();
+  const closed = st.polys.filter(p => p.closed).length;
+  $('status').textContent = st.dxfText ? `פרויקט: ${st.polys.length} אובייקטים, ${closed} חלקות סגורות · מכפיל ${st.scale}` : 'טרם נטען קובץ.';
+}
+async function restoreProject(){
+  try {
+    const s = await dbGet('project');
+    if (s && (s.dxf || s.image)){
+      await applySnapshot(s);
+      $('saveState').textContent = 'שוחזר הפרויקט השמור';
+    }
+  } catch (err){
+    $('saveState').textContent = 'שמירה אוטומטית לא זמינה בדפדפן הזה';
+  }
+}
+function blobToDataUrl(blob){
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+function downloadBlob(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ---------- אירועים כלליים ----------
+$('addBtn').addEventListener('click', addBuilding);
+$('cancelBtn').addEventListener('click', () => select(-1));
+$('fit2d').addEventListener('click', () => { fit2d(); draw2d(); });
+$('rot').addEventListener('change', () => {
+  const v = Number($('rot').value);
+  if (!Number.isFinite(v)) return;
+  st.rot = v;
+  prepPolys();
+  fit2d();
+  refresh();
+  select(st.sel);
+});
+$('scale').addEventListener('change', () => {
+  const v = Number($('scale').value);
+  if (!(v > 0)){ alert('מכפיל יחידות חייב להיות מספר חיובי'); return; }
+  st.scale = v;
+  prepPolys();
+  fit2d();
+  refresh();
+  select(st.sel);
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || $('imgDlg').open) return;
+  if (st.calib) cancelCalib();
+  else if (st.copySrc) setCopyMode(false);
+  else select(-1);
+});
+$('copyBtn').addEventListener('click', () => setCopyMode(!st.copySrc));
+
+$('imgFile').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const el = new Image();
+  el.onload = () => {
+    st.img = { el, w: el.naturalWidth, h: el.naturalHeight };
+    st.imgBlob = f;
+    st.bg = null; st.calib = null;
+    updateBg3d();
+    scheduleSave();
+    $('calibBox').hidden = false;
+    calibMsg('הצילום נטען. לחצו "התחל כיול".');
+    updateCalibButtons(); drawThumb(); draw2d();
+  };
+  el.src = URL.createObjectURL(f);
+  e.target.value = '';
+});
+$('thumb').addEventListener('click', () => {
+  if (st.calib && !st.calib.awaitPlan) openBig();
+});
+$('imgDlgCancel').addEventListener('click', () => $('imgDlg').close());
+$('calibStart').addEventListener('click', startCalib);
+$('calibUndo').addEventListener('click', undoCalib);
+$('calibApply').addEventListener('click', applyCalib);
+$('calibCancel').addEventListener('click', cancelCalib);
+$('opacity').addEventListener('input', () => {
+  if (st.bg){ st.bg.opacity = Number($('opacity').value); draw2d(); updateBg3d(); scheduleSave(); }
+});
+$('imgRemove').addEventListener('click', removeBg);
+
+$('sunDate').addEventListener('input', updateSun);
+$('sunTime').addEventListener('input', updateSun);
+$('shadows').addEventListener('change', updateSun);
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (/\.dwg$/i.test(f.name)){
+    alert('קובץ DWG לא נתמך בדפדפן. ב-AutoCAD: File → Save As → DXF, ואז פתחו את קובץ ה-DXF.');
+    e.target.value = '';
+    return;
+  }
+  let text;
+  try {
+    text = await f.text();
+    st.polys = parseDxf(text);
+  } catch (err){
+    alert('שגיאה בקריאת הקובץ: ' + err.message);
+    return;
+  }
+  // יחידות הציור מתוך הקובץ (אם מוגדרות)
+  st.dxfText = text;
+  const u = insUnits(text);
+  if (UNIT_TO_M[u]){ st.scale = UNIT_TO_M[u]; $('scale').value = UNIT_TO_M[u]; }
+  st.rot = dominantRotation(st.polys);
+  $('rot').value = st.rot.toFixed(1);
+  st.buildings = [];
+  st.sel = -1; st.hover = -1;
+  setCopyMode(false);
+  prepPolys();
+  resize3d();
+  fit2d();
+  refresh();
+  select(-1);
+  setView('iso');
+  const closed = st.polys.filter(p => p.closed).length;
+  $('status').textContent = `${f.name}: ${st.polys.length} אובייקטים, ${closed} חלקות סגורות · מכפיל יחידות ${st.scale}`;
+  e.target.value = '';
+});
+
+$('exportBtn').addEventListener('click', () => {
+  if (!st.buildings.length) return;
+  const text = new OBJExporter().parse(content);
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'massing.obj';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+window.addEventListener('resize', () => { resize3d(); fit2d(); draw2d(); });
+
+$('saveProjBtn').addEventListener('click', async () => {
+  try {
+    const s = snapshot();
+    const out = {
+      format: 'massing-project', v: 1,
+      dxf: s.dxf, scale: s.scale, rot: s.rot, buildings: s.buildings, bg: s.bg, geo: s.geo, osm: s.osm,
+      image: s.image ? await blobToDataUrl(s.image) : null,
+    };
+    downloadBlob(new Blob([JSON.stringify(out)], { type: 'application/json' }), 'project.massing.json');
+  } catch (err){
+    alert('שגיאה בשמירת הפרויקט: ' + err.message);
+  }
+});
+$('projFile').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.format !== 'massing-project') throw new Error('זה לא קובץ פרויקט של הכלי');
+    const image = j.image ? await (await fetch(j.image)).blob() : null;
+    await applySnapshot({ dxf: j.dxf, scale: j.scale, rot: j.rot, buildings: j.buildings, image, bg: j.bg, geo: j.geo, osm: j.osm });
+    scheduleSave();
+  } catch (err){
+    alert('שגיאה בפתיחת הפרויקט: ' + err.message);
+  }
+});
+$('resetBtn').addEventListener('click', async () => {
+  if (!confirm('למחוק את הפרויקט השמור בדפדפן ולהתחיל מחדש?')) return;
+  try { await dbPut('project', null); } catch (err){ /* ignore */ }
+  location.reload();
+});
+
+// ---------- התחלה ----------
+resize3d();
+rebuild3d();
+renderList();
+draw2d();
+setView('iso');
+updateGeoUi();
+restoreProject();
+</script>
+</body>
+</html>
